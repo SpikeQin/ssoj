@@ -1,9 +1,14 @@
 # 蚀山在线判题系统（SSoj）
 
-一套可以本地部署的教学型在线判题系统：题库练习、在线评测、竞赛与榜单，外加一个完整的管理后台。
-仓库自带 11 道题、124 个测试点、一场演示竞赛和一批演示提交记录，按下面的步骤导入后即可登录体验。
+一个独立开发的课程设计项目。学生可以用 C、C++ 或 Java 提交解答，查看逐用例评测结果，并在竞赛榜单查看排名。仓库附有 11 道题、124 个测试点和一场带提交记录的演示竞赛。
 
 ![题库](docs/screenshots/题库列表.png)
+
+## 跟踪一次提交
+
+1. 在题库打开题目并提交解答。后端记录提交，将任务送入固定大小的线程池和有界队列，前端按提交编号轮询结果。[判题调度](src/main/java/com/ss/ssoj/service/impl/JudgeServiceImpl.java)
+2. 编译通过后，判题器逐个运行测试用例并比较输出。行末空格和文末换行可以忽略，行内空格和空行位置仍影响结果。可以单独运行 `JudgeOutputComparatorTest` 查看这些边界条件。[比对实现](src/main/java/com/ss/ssoj/common/JudgeOutputComparator.java) · [5 项单元测试](src/test/java/com/ss/ssoj/common/JudgeOutputComparatorTest.java)
+3. 打开演示竞赛的榜单，对照各题的提交次数、通过情况和最终排名。榜单由竞赛时间窗内的提交记录计算。[竞赛服务](src/main/java/com/ss/ssoj/service/impl/ContestServiceImpl.java)
 
 ## 功能
 
@@ -52,9 +57,9 @@
 | 依赖 | 版本 | 说明 |
 | --- | --- | --- |
 | JDK | 21 | 运行后端；Java 判题需要其中的 `javac`，只装 JRE 不行 |
-| Maven | 3.8 及以上 | 构建后端 |
+| Maven | 仓库自带 Maven Wrapper | 首次运行时下载 Maven，需能访问依赖仓库 |
 | MySQL | 8.0 | 业务数据存储 |
-| Node.js | 18 及以上（推荐 20+） | 构建与运行前端 |
+| Node.js | 22.x（22.18.0 起）或 24.12.0 及以上 | 版本范围与 `web/package.json` 一致 |
 | MinGW-w64 | 8.1（x86_64、posix-seh） | C / C++ 判题需要 `gcc`、`g++` |
 
 > 判题工具链**不需要加入系统 PATH**：只要把 `gcc` / `g++` / `javac` / `java` 所在的 `bin` 目录写进配置文件即可，见下一步。
@@ -76,7 +81,7 @@ mysql -u root -p --default-character-set=utf8mb4 < 03_problem_data.sql
 | `01_schema.sql` | 建表（8 张业务表），可重复执行 |
 | `02_init_data.sql` | 账号、系统配置、公告 |
 | `03_problem_data.sql` | 11 道题、124 个测试点、演示竞赛、演示提交记录 |
-| `00_reset.sql` | 开发用：清空所有业务表后重建 |
+| `00_reset.sql` | 开发时删除业务表。重建表结构需再运行 `01_schema.sql` |
 
 > `02` 和 `03` 会先删除对应数据再写入，重复导入会覆盖现有账号 / 题目 / 提交记录。
 
@@ -109,9 +114,7 @@ judge.languages.java.bin-dir=C:/Program Files/Java/jdk-21/bin
 
 ### 3. 启动后端
 
-```bash
-mvn spring-boot:run
-```
+在仓库根目录使用 Maven Wrapper。Windows PowerShell 执行 `.\mvnw.cmd spring-boot:run`，macOS 或 Linux 执行 `sh mvnw spring-boot:run`。
 
 也可以用 IDEA 打开工程后直接运行 `SSojApplication`。启动成功后监听 `http://localhost:8080`，接口统一前缀 `/api`。
 
@@ -119,7 +122,7 @@ mvn spring-boot:run
 
 ```bash
 cd web
-npm install
+npm ci
 npm run dev
 ```
 
@@ -162,4 +165,4 @@ npm run dev
 
 ## 说明
 
-本项目为课程设计作品（小组：蚀山制造），需求规格说明书、操作说明与答辩 PPT 随课程设计一并提交。
+本项目以「蚀山制造」名义参加课程设计。需求规格说明书、操作说明与答辩 PPT 随课程设计一并提交。

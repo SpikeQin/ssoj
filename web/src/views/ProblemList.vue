@@ -1,5 +1,5 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Refresh, Search } from '@element-plus/icons-vue'
 import AnnouncementBoard from '@/components/AnnouncementBoard.vue'
@@ -8,17 +8,15 @@ import { difficultyText } from '@/utils/dict'
 
 const router = useRouter()
 
-const loading = ref(false)
+const loadState = ref('loading')
 const records = ref([])
 const total = ref(0)
+let latestRequest = 0
 
-const query = reactive({
-  keyword: '',
-  difficulty: null,
-  status: null,
-  page: 1,
-  size: 10,
-})
+const emptyFilters = { keyword: '', difficulty: null, status: null }
+const filters = reactive({ ...emptyFilters })
+const query = reactive({ ...emptyFilters, page: 1, size: 10 })
+const hasFilters = computed(() => Boolean(query.keyword || query.difficulty || query.status))
 
 const difficultyOptions = [
   { value: 1, label: '简单' },
@@ -49,32 +47,41 @@ function myStatusText(status) {
 }
 
 async function load() {
-  loading.value = true
+  const requestId = ++latestRequest
+  loadState.value = 'loading'
   try {
-    const data = await getProblemList(query)
+    const data = await getProblemList({ ...query })
+    if (requestId !== latestRequest) return
+    const lastPage = Math.max(1, Math.ceil(data.total / query.size))
+    if (query.page > lastPage) {
+      query.page = lastPage
+      if (data.total > 0) return load()
+    }
     records.value = data.records
     total.value = data.total
-  } finally {
-    loading.value = false
+    loadState.value = 'ready'
+  } catch {
+    if (requestId !== latestRequest) return
+    records.value = []
+    total.value = 0
+    loadState.value = 'error'
   }
 }
 
 function handleSearch() {
-  query.page = 1
-  load()
+  Object.assign(query, filters, { keyword: filters.keyword.trim(), page: 1 })
+  return load()
 }
 
 function handleReset() {
-  query.keyword = ''
-  query.difficulty = null
-  query.status = null
-  query.page = 1
-  load()
+  Object.assign(filters, emptyFilters)
+  return handleSearch()
 }
 
 function handlePage(page) {
+  if (page === query.page) return
   query.page = page
-  load()
+  return load()
 }
 
 function openProblem(row) {
@@ -88,7 +95,7 @@ onMounted(load)
   <div>
     <div class="page-head">
       <h1 class="page-title">题库</h1>
-      <span class="muted">共 {{ total }} 道题目</span>
+      <span v-if="loadState === 'ready'" class="muted">共 {{ total }} 道题目</span>
     </div>
 
     <AnnouncementBoard />
@@ -97,7 +104,7 @@ onMounted(load)
       <el-form :inline="true" @submit.prevent>
         <el-form-item label="关键词">
           <el-input
-            v-model="query.keyword"
+            v-model="filters.keyword"
             placeholder="题目名称或编号"
             clearable
             :prefix-icon="Search"
@@ -106,7 +113,7 @@ onMounted(load)
           />
         </el-form-item>
         <el-form-item label="难度">
-          <el-select v-model="query.difficulty" placeholder="全部" clearable style="width: 120px">
+          <el-select v-model="filters.difficulty" placeholder="全部" clearable style="width: 120px">
             <el-option
               v-for="item in difficultyOptions"
               :key="item.value"
@@ -116,7 +123,7 @@ onMounted(load)
           </el-select>
         </el-form-item>
         <el-form-item label="我的状态">
-          <el-select v-model="query.status" placeholder="全部" clearable style="width: 120px">
+          <el-select v-model="filters.status" placeholder="全部" clearable style="width: 120px">
             <el-option
               v-for="item in statusOptions"
               :key="item.value"
@@ -133,7 +140,19 @@ onMounted(load)
     </div>
 
     <div class="panel table-panel">
-      <el-table v-loading="loading" :data="records" row-key="id" @row-click="openProblem">
+      <el-table v-loading="loadState === 'loading'" :data="records" row-key="id" @row-click="openProblem">
+        <template #empty>
+          <div class="table-message" aria-live="polite">
+            <template v-if="loadState === 'error'">
+              <span>题目列表加载失败</span>
+              <el-button type="primary" link @click="load">重新加载</el-button>
+            </template>
+            <template v-else-if="loadState === 'ready'">
+              <span>{{ hasFilters ? '没有找到符合条件的题目' : '暂无可浏览的题目' }}</span>
+              <el-button v-if="hasFilters" type="primary" link @click="handleReset">清除筛选</el-button>
+            </template>
+          </div>
+        </template>
         <el-table-column label="状态" width="92">
           <template #default="{ row }">
             <span class="status" :class="myStatusClass(row.myStatus)">
@@ -148,7 +167,9 @@ onMounted(load)
         </el-table-column>
         <el-table-column label="题目" min-width="200">
           <template #default="{ row }">
-            <span class="title-link">{{ row.title }}</span>
+            <RouterLink class="title-link" :to="`/problems/${row.id}`" @click.stop>
+              {{ row.title }}
+            </RouterLink>
             <el-tag v-if="row.contestTitle" size="small" type="warning" effect="light" class="contest-tag">
               {{ row.contestTitle }}
             </el-tag>
@@ -186,14 +207,14 @@ onMounted(load)
         </el-table-column>
       </el-table>
 
-      <div class="pager">
+      <div v-if="total > 0" class="pager">
         <el-pagination
           background
           layout="prev, pager, next, total"
           :total="total"
           :current-page="query.page"
           :page-size="query.size"
-          @current-change="handlePage"
+          @update:current-page="handlePage"
         />
       </div>
     </div>
@@ -214,8 +235,27 @@ onMounted(load)
   padding-top: 4px;
 }
 
+.table-message {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 24px 0;
+  line-height: 1.6;
+}
+
 .title-link {
   font-weight: 500;
+}
+
+.title-link:focus-visible {
+  color: var(--ssoj-primary);
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.title-link:hover {
+  text-decoration: underline;
 }
 
 .contest-tag {
