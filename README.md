@@ -1,168 +1,50 @@
-# 蚀山在线判题系统（SSoj）
+# SSoj · 蚀山在线判题系统
 
-一个独立开发的课程设计项目。学生可以用 C、C++ 或 Java 提交解答，查看逐用例评测结果，并在竞赛榜单查看排名。仓库附有 11 道题、124 个测试点和一场带提交记录的演示竞赛。
+SSoj 面向算法练习与程序设计竞赛。用户可以用 C、C++ 或 Java 提交解答，查看编译错误、逐用例耗时和评测结果。竞赛组织者可以编排赛题，通过实时榜单查看通过题数与罚时。前后端和判题流程均由作者独立开发。
 
-![题库](docs/screenshots/题库列表.png)
+**技术栈**　Java 21 · Spring Boot · MyBatis-Plus · MySQL 8 · Vue 3 · Element Plus
 
-## 跟踪一次提交
+![题库支持按题号或标题搜索，并按难度、做题状态筛选](docs/screenshots/题库列表.png)
 
-1. 在题库打开题目并提交解答。后端记录提交，将任务送入固定大小的线程池和有界队列，前端按提交编号轮询结果。[判题调度](src/main/java/com/ss/ssoj/service/impl/JudgeServiceImpl.java)
-2. 编译通过后，判题器逐个运行测试用例并比较输出。行末空格和文末换行可以忽略，行内空格和空行位置仍影响结果。可以单独运行 `JudgeOutputComparatorTest` 查看这些边界条件。[比对实现](src/main/java/com/ss/ssoj/common/JudgeOutputComparator.java) · [5 项单元测试](src/test/java/com/ss/ssoj/common/JudgeOutputComparatorTest.java)
-3. 打开演示竞赛的榜单，对照各题的提交次数、通过情况和最终排名。榜单由竞赛时间窗内的提交记录计算。[竞赛服务](src/main/java/com/ss/ssoj/service/impl/ContestServiceImpl.java)
+## 一份提交如何得到结果
 
-## 功能
-
-- **题库**：按关键词、难度、做题状态筛选，Markdown 题面渲染，算法标签检索
-- **在线评测**：支持 C / C++ / Java，提交后异步判题，逐用例返回状态与耗时，编译错误直接回显编译器信息
-- **竞赛**：A / B / C 编号编排，按通过题数与罚时排名；可开启赛题隐藏，比赛结束后自动回到题库
-- **榜单与统计**：总榜、个人统计、管理端运行概览
-- **管理后台**：题目与测试用例、竞赛编排、用户与密码、公告与系统配置
-
-| 题目详情与判题结果 | 竞赛榜单 |
+| 阶段 | 设计与取舍 |
 | --- | --- |
-| ![题目](docs/screenshots/题目详情与判题结果.png) | ![榜单](docs/screenshots/竞赛榜单.png) |
+| 入队 | 接口先保存提交，固定线程池从有界队列消费任务。队列饱和时给出明确反馈，服务重启后扫描待评测和评测中的记录并重新调度。[判题调度](src/main/java/com/ss/ssoj/service/impl/JudgeServiceImpl.java) · [启动恢复](src/main/java/com/ss/ssoj/runner/JudgeBootstrap.java) |
+| 编译与运行 | 每份提交使用独立工作目录。编译通过后按顺序运行启用的用例，区分编译失败、超时、运行错误和答案错误，遇到首个失败用例即返回。 |
+| 输出比对 | 忽略行末空白及文末换行，保留行内空格和中间空行。五项单元测试覆盖一致、不一致、空输出等边界。[比对代码](src/main/java/com/ss/ssoj/common/JudgeOutputComparator.java) · [测试用例](src/test/java/com/ss/ssoj/common/JudgeOutputComparatorTest.java) |
+| 结果与排名 | 前端按提交编号轮询状态。竞赛榜单只采纳比赛时间窗内的提交，根据通过题数与罚时排名。[前端接口](web/src/api/index.js) · [竞赛服务](src/main/java/com/ss/ssoj/service/impl/ContestServiceImpl.java) |
 
-## 技术栈
-
-| 层次 | 技术 |
+| 逐用例评测结果 | 竞赛榜单 |
 | --- | --- |
-| 后端 | JDK 21、Spring Boot 4.1、MyBatis-Plus 3.5、Maven |
-| 数据库 | MySQL 8.0 |
-| 前端 | Vue 3、Vite、Element Plus、Vue Router、Axios |
-| 鉴权 | JWT + 拦截器 + 权限注解 |
-| 判题 | 固定线程池 + 有界队列，`ProcessBuilder` 调用 gcc / g++ / javac 编译运行 |
-
-## 目录结构
-
-```
-├── src/main/java/com/ss/ssoj/
-│   ├── auth/             登录拦截器、JWT 与权限注解
-│   ├── common/           统一响应、异常处理与状态码
-│   ├── config/           MyBatis-Plus 与判题参数配置
-│   ├── controller/       接口层
-│   ├── dto/ vo/          请求与响应模型
-│   ├── entity/ mapper/   数据模型与持久层
-│   ├── runner/           启动时恢复未完成的判题任务
-│   └── service/          业务逻辑
-├── src/main/resources/
-│   ├── application.properties   数据源、判题语言与令牌配置
-│   └── mapper/                  统计类自定义 SQL
-├── sql/                  数据库脚本
-├── web/                  前端工程（Vue 3）
-└── docs/                 部署说明与界面截图
-```
-
-## 环境要求
-
-| 依赖 | 版本 | 说明 |
-| --- | --- | --- |
-| JDK | 21 | 运行后端；Java 判题需要其中的 `javac`，只装 JRE 不行 |
-| Maven | 仓库自带 Maven Wrapper | 首次运行时下载 Maven，需能访问依赖仓库 |
-| MySQL | 8.0 | 业务数据存储 |
-| Node.js | 22.x（22.18.0 起）或 24.12.0 及以上 | 版本范围与 `web/package.json` 一致 |
-| MinGW-w64 | 8.1（x86_64、posix-seh） | C / C++ 判题需要 `gcc`、`g++` |
-
-> 判题工具链**不需要加入系统 PATH**：只要把 `gcc` / `g++` / `javac` / `java` 所在的 `bin` 目录写进配置文件即可，见下一步。
+| ![题目详情与判题结果](docs/screenshots/题目详情与判题结果.png) | ![竞赛榜单](docs/screenshots/竞赛榜单.png) |
 
 ## 本地运行
 
-### 1. 建库并导入数据
+需要 JDK 21、MySQL 8、Node.js 22.x（22.18.0 起）或 24.12.0 及以上。C 和 C++ 评测需要 gcc、g++；Java 评测需要 javac 和 java。仓库附 Maven Wrapper。
 
-进入 `sql` 目录，按顺序执行（脚本自带 `USE ssoj;`，会创建 `ssoj` 库）：
+1. **初始化数据。** 在 `sql/` 目录打开终端，运行 `mysql --default-character-set=utf8mb4 -u root -p`，在 MySQL 客户端依次执行下面三行。请使用独立的本地实例，后两个脚本会替换同名库中的相关数据。
 
-```bash
-mysql -u root -p --default-character-set=utf8mb4 < 01_schema.sql
-mysql -u root -p --default-character-set=utf8mb4 < 02_init_data.sql
-mysql -u root -p --default-character-set=utf8mb4 < 03_problem_data.sql
-```
+   ```sql
+   SOURCE 01_schema.sql
+   SOURCE 02_init_data.sql
+   SOURCE 03_problem_data.sql
+   ```
 
-| 脚本 | 内容 |
-| --- | --- |
-| `01_schema.sql` | 建表（8 张业务表），可重复执行 |
-| `02_init_data.sql` | 账号、系统配置、公告 |
-| `03_problem_data.sql` | 11 道题、124 个测试点、演示竞赛、演示提交记录 |
-| `00_reset.sql` | 开发时删除业务表。重建表结构需再运行 `01_schema.sql` |
+2. **配置后端。** 将环境变量 `SSOJ_DB_PASSWORD` 设为本机 MySQL 密码。默认连接本机 `ssoj` 库，用户名为 `root`；可用 `SPRING_DATASOURCE_URL` 和 `SPRING_DATASOURCE_USERNAME` 覆盖。在配置文件的 `judge.languages.*.bin-dir` 中填写本机编译器的目录。需要在重启后保留登录状态时，将 `SSOJ_JWT_SECRET` 设为独立生成、至少 32 字节的随机密钥；留空会在每次启动时生成临时密钥。[应用配置](src/main/resources/application.properties) · [工具链配置](docs/判题环境配置.md)
 
-> `02` 和 `03` 会先删除对应数据再写入，重复导入会覆盖现有账号 / 题目 / 提交记录。
+3. **启动后端。** 在仓库根目录执行 `.\mvnw.cmd spring-boot:run`（Windows PowerShell）或 `sh mvnw spring-boot:run`（macOS / Linux）。默认监听 8080 端口。
 
-> 演示竞赛的赛程固定为 2026-10-16 10:00 ~ 16:40（已结束），榜单按这个时间窗统计。想演示"比赛进行中"的赛题隐藏，在管理后台编辑竞赛、把起止时间改成当前时间即可。
+4. **启动前端。** 在另一终端进入 `web/`，运行 `npm ci` 和 `npm run dev`。打开本地题库，开发服务器会把 `/api` 请求转发到后端。[打开本地题库](http://localhost:5173) · [前端工程](web/README.md)
 
-### 2. 修改配置（必做）
+## 体验与验证
 
-打开 `src/main/resources/application.properties`，改两处：
+- **题库与竞赛。** 示例数据含 11 道题、124 个测试点及一场带历史提交记录的竞赛。打开已结束的竞赛即可查看各题通过情况。此处数字为仓库内的示例数据规模。[数据脚本](sql/03_problem_data.sql)
+- **账号与后台。** 本地管理员账号为 `ztw666`，参赛账号见初始化脚本，示例初始密码为 `123456`。管理员可维护题目、用例、赛程、用户和公告。[初始化脚本](sql/02_init_data.sql) · [管理页面](docs/screenshots/管理首页.png)
+- **测试与构建。** 有本地测试数据库时，在根目录执行 `.\mvnw.cmd test` 检查应用启动及单元测试。在 `web/` 执行 `npm run build` 生成生产静态资源。
 
-**数据库连接**（改成你本机的账号密码）：
+## 运行范围
 
-```properties
-spring.datasource.url=jdbc:mysql://localhost:3306/ssoj?useUnicode=true&characterEncoding=utf8&useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai
-spring.datasource.username=root
-spring.datasource.password=你的密码
-```
+账号密码使用 PBKDF2-HMAC-SHA256，每条记录使用独立随机盐并迭代 600,000 次。升级时先停止旧服务，再用新版本连接原数据库。已有账号会在首次成功登录、改密或重置时迁移，无需重新导入示例数据。[密码编码与校验](src/main/java/com/ss/ssoj/auth/PasswordHash.java) · [格式兼容测试](src/test/java/com/ss/ssoj/auth/PasswordHashTest.java)
 
-**判题工具链**（填三个 bin 目录，判题不会去读系统 PATH）：
-
-```properties
-judge.languages.c.bin-dir=D:/tools/mingw64/bin
-judge.languages.cpp.bin-dir=D:/tools/mingw64/bin
-judge.languages.java.bin-dir=C:/Program Files/Java/jdk-21/bin
-```
-
-- 路径用 `/` 分隔，带空格也没问题（JDK 默认就在 `Program Files` 下）
-- MinGW 的目录是 `gcc.exe` 所在的那层 `bin`，不是上一级 `mingw64`
-- 没配置或路径不对时，提交会判为 System Error，并在提示里写明"在哪个目录下找不到哪个程序"
-- 更详细的排查见 [docs/判题环境配置.md](docs/判题环境配置.md)
-
-### 3. 启动后端
-
-在仓库根目录使用 Maven Wrapper。Windows PowerShell 执行 `.\mvnw.cmd spring-boot:run`，macOS 或 Linux 执行 `sh mvnw spring-boot:run`。
-
-也可以用 IDEA 打开工程后直接运行 `SSojApplication`。启动成功后监听 `http://localhost:8080`，接口统一前缀 `/api`。
-
-### 4. 启动前端
-
-```bash
-cd web
-npm ci
-npm run dev
-```
-
-浏览器打开 `http://localhost:5173`。前端已把 `/api` 代理到 `http://127.0.0.1:8080`，两个服务都启动后即可使用。
-
-### 5. 登录
-
-| 角色 | 用户名 | 密码 | 说明 |
-| --- | --- | --- | --- |
-| 管理员 | `ztw666` | `123456` | 登录后可进入「管理后台」 |
-| 学生 | 见 `02_init_data.sql` 中的学号 | `123456` | 可提交代码、参加竞赛 |
-
-按课程演示的要求，密码在数据库中明文保存，请只在本地或内网使用，不要复用真实密码，也不要直接暴露到公网。
-
-## 判题说明
-
-- 支持语言：C（gcc）、C++（g++）、Java（javac / java）。语言、bin 目录与编译运行命令都集中在 `application.properties` 的 `judge.languages.*`，新增语言不需要改判题代码。
-- 判题流程：提交入库后进入判题队列，依次完成编译、逐用例运行、结果比对与回写；页面每 700 ms 轮询提交详情展示进度。
-- 资源限制：按题目时间限制计时，超时强制结束进程；单个用例输出超过 16 MB 判为运行错误；编译超时 20 秒。
-- 结果比对：忽略每行行末空白与文末换行（兼容 CRLF），遇到首个未通过的用例即停止。
-- 服务重启后，处于"待判题 / 判题中"的提交会在启动时自动重新入队。
-
-## 常见问题
-
-**端口被占用**：后端改 `application.properties` 的 `server.port`，前端改 `web/vite.config.js` 的 `server.port`，同时把代理目标改成后端实际端口。
-
-**启动报数据库连接失败**：确认 MySQL 已启动、`ssoj` 库已导入、`application.properties` 里的账号密码与本机一致。
-
-**提交后判题结果是 System Error**：多半是 `judge.languages.*.bin-dir` 没配或配错。系统错误信息里会写出具体目录和程序名，照着改即可。
-
-**提交后页面一直显示 Pending**：说明提交请求没有成功（常见原因是 10 秒内的重复提交、题目已下线、判题队列已满）。打开浏览器开发者工具的 Network，查看 `submissions` 请求返回的 `message`。
-
-**C++ 编译报 `bits/stdc++.h` 相关错误**：本机 MinGW 8.1 在 `-std=c++17` 下有头文件缺陷，项目已固定使用 `-std=gnu++14`，不要改成 c++17。
-
-## 已知限制
-
-- 判题在宿主机直接执行编译运行命令，没有容器沙箱，也不限制内存占用，仅适合教学与内网使用
-- 不支持特殊判题（SPJ）与浮点误差比对，需要容差判定的题目要保证标准答案唯一
-- 判题进度使用前端轮询实现，尚未接入 WebSocket 推送
-
-## 说明
-
-本项目以「蚀山制造」名义参加课程设计。需求规格说明书、操作说明与答辩 PPT 随课程设计一并提交。
+判题器直接调用宿主机编译器，对运行时间和输出量设有上限，尚未隔离文件系统、网络或进程内存。请在受控环境运行可信提交。当前按文本比对输出，需要数值容差或特殊判题器的题目须另外实现。

@@ -5,6 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.ss.ssoj.auth.UserContext;
 import com.ss.ssoj.auth.JwtUtil;
+import com.ss.ssoj.auth.PasswordHash;
 import com.ss.ssoj.common.BusinessException;
 import com.ss.ssoj.common.PageResult;
 import com.ss.ssoj.dto.ChangePasswordRequest;
@@ -23,6 +24,7 @@ import com.ss.ssoj.vo.UserAdminVO;
 import com.ss.ssoj.vo.LoginVO;
 import com.ss.ssoj.vo.UserVO;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.Duration;
@@ -63,7 +65,7 @@ public class UserServiceImpl implements UserService {
 
         SysUser user = new SysUser();
         user.setUsername(request.getUsername());
-        user.setPassword(request.getPassword());
+        user.setPassword(PasswordHash.encode(request.getPassword()));
         user.setNickname(StringUtils.hasText(request.getNickname())
                 ? request.getNickname() : request.getUsername());
         user.setEmail(request.getEmail());
@@ -74,9 +76,11 @@ public class UserServiceImpl implements UserService {
     }
 
     @Override
+    // 登录失败也要提交计数与锁定时间。行锁使改密、重置与旧密码升级按顺序生效。
+    @Transactional(noRollbackFor = BusinessException.class)
     public LoginVO login(LoginRequest request) {
         SysUser user = userMapper.selectOne(
-                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, request.getUsername()));
+                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, request.getUsername()).last("FOR UPDATE"));
         if (user == null) {
             throw new BusinessException("用户名或密码错误");
         }
@@ -90,7 +94,7 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException("账号已锁定，请 " + minutes + " 分钟后重试");
         }
 
-        if (!passwordMatches(request.getPassword(), user.getPassword())) {
+        if (!PasswordHash.matches(request.getPassword(), user.getPassword())) {
             int failCount = (user.getLoginFailCount() == null ? 0 : user.getLoginFailCount()) + 1;
             if (failCount >= MAX_FAIL_COUNT) {
                 userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
@@ -105,11 +109,15 @@ public class UserServiceImpl implements UserService {
             throw new BusinessException("用户名或密码错误，还可尝试 " + (MAX_FAIL_COUNT - failCount) + " 次");
         }
 
-        userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+        LambdaUpdateWrapper<SysUser> loginUpdate = new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, user.getId())
                 .set(SysUser::getLoginFailCount, 0)
                 .set(SysUser::getLockUntil, null)
-                .set(SysUser::getLastLoginTime, now));
+                .set(SysUser::getLastLoginTime, now);
+        if (PasswordHash.isLegacy(user.getPassword())) {
+            loginUpdate.set(SysUser::getPassword, PasswordHash.encode(request.getPassword()));
+        }
+        userMapper.update(null, loginUpdate);
 
         String token = jwtUtil.generate(user.getId(), user.getUsername(), user.getRole());
         return new LoginVO(token, UserVO.from(user));
@@ -130,32 +138,32 @@ public class UserServiceImpl implements UserService {
         if (user == null) {
             throw new BusinessException(404, "账号不存在");
         }
+        userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
+                .eq(SysUser::getId, userId)
+                .set(SysUser::getNickname, request.getNickname())
+                .set(request.getEmail() != null, SysUser::getEmail, request.getEmail()));
         user.setNickname(request.getNickname());
-        user.setEmail(request.getEmail());
-        userMapper.updateById(user);
+        if (request.getEmail() != null) user.setEmail(request.getEmail());
         return UserVO.from(user);
     }
 
     @Override
+    @Transactional
     public void changePassword(Long userId, ChangePasswordRequest request) {
-        SysUser user = userMapper.selectById(userId);
+        SysUser user = userMapper.selectOne(new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getId, userId).last("FOR UPDATE"));
         if (user == null) {
             throw new BusinessException(404, "账号不存在");
         }
-        if (!passwordMatches(request.getOldPassword(), user.getPassword())) {
+        if (!PasswordHash.matches(request.getOldPassword(), user.getPassword())) {
             throw new BusinessException("原密码不正确");
         }
-        if (passwordMatches(request.getNewPassword(), user.getPassword())) {
+        if (request.getOldPassword().equals(request.getNewPassword())) {
             throw new BusinessException("新密码不能与原密码相同");
         }
         userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, userId)
-                .set(SysUser::getPassword, request.getNewPassword()));
-    }
-
-    /** 密码以明文保存，直接比较即可 */
-    private boolean passwordMatches(String raw, String stored) {
-        return raw != null && raw.equals(stored);
+                .set(SysUser::getPassword, PasswordHash.encode(request.getNewPassword())));
     }
 
     private String readConfig(String key) {
@@ -212,7 +220,7 @@ public class UserServiceImpl implements UserService {
         }
         userMapper.update(null, new LambdaUpdateWrapper<SysUser>()
                 .eq(SysUser::getId, id)
-                .set(SysUser::getPassword, INITIAL_PASSWORD)
+                .set(SysUser::getPassword, PasswordHash.encode(INITIAL_PASSWORD))
                 .set(SysUser::getLoginFailCount, 0)
                 .set(SysUser::getLockUntil, null));
     }
@@ -225,7 +233,7 @@ public class UserServiceImpl implements UserService {
         SysUser user = new SysUser();
         user.setUsername(request.getUsername());
         user.setNickname(request.getNickname());
-        user.setPassword(request.getPassword());
+        user.setPassword(PasswordHash.encode(request.getPassword()));
         user.setEmail(request.getEmail());
         user.setRole(Integer.valueOf(1).equals(request.getRole()) ? 1 : 0);
         user.setStatus(1);

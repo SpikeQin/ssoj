@@ -135,7 +135,7 @@ a {
   color: var(--ssoj-text-3);
 }
 
-/* 表格密度：教学场景需要在一屏内看到更多题目与提交 */
+/* 题库与提交列表共用紧凑行距。 */
 .el-table {
   --el-table-border-color: var(--ssoj-border);
   --el-table-header-bg-color: #fafbfc;

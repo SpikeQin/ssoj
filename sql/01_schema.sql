@@ -8,7 +8,6 @@
  * 说明：
  *   1. 脚本可重复执行，已存在的库与表不会被重建，也不会清空已有数据。
  *   2. 需要重建表结构时，请先执行 00_reset.sql（该脚本会删除数据）。
- *   3. 设计依据：《在线判题系统需求规格说明书》第 5 章数据需求。
  * ============================================================================
  */
 
@@ -26,7 +25,7 @@ CREATE TABLE IF NOT EXISTS `sys_user`
 (
     `id`               BIGINT       NOT NULL AUTO_INCREMENT COMMENT '主键ID',
     `username`         VARCHAR(32)  NOT NULL COMMENT '登录用户名，全局唯一',
-    `password`         VARCHAR(100) NOT NULL COMMENT '明文保存，生产环境应改为 BCrypt',
+    `password`         VARCHAR(100) NOT NULL COMMENT '带独立随机盐的 PBKDF2-SHA256 密码哈希',
     `nickname`         VARCHAR(32)  NOT NULL COMMENT '昵称，列表与榜单展示使用',
     `email`            VARCHAR(64)           DEFAULT NULL COMMENT '邮箱',
     `role`             TINYINT      NOT NULL DEFAULT 0 COMMENT '角色：0-学生，1-管理员',

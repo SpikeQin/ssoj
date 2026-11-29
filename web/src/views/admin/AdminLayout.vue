@@ -22,7 +22,7 @@ const menus = [
           <span>{{ item.label }}</span>
         </el-menu-item>
       </el-menu>
-      <div class="side-foot muted">蚀山制造 · 课程设计</div>
+      <div class="side-foot muted">蚀山制造</div>
     </aside>
 
     <section class="content">

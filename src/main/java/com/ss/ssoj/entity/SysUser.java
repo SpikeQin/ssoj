@@ -5,11 +5,12 @@ import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableLogic;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
+import lombok.ToString;
 
 import java.time.LocalDateTime;
 
 /**
- * 用户表：账号、角色与资料信息。密码按课程演示要求明文保存，不对公网开放。
+ * 用户表：账号、角色与资料信息。
  */
 @Data
 @TableName("sys_user")
@@ -20,7 +21,8 @@ public class SysUser {
 
     private String username;
 
-    /** 明文密码，接口返回统一使用 UserVO，实体不直接暴露给前端 */
+    /** 凭据仅用于服务端验证。 */
+    @ToString.Exclude
     private String password;
 
     private String nickname;
